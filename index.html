@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Generador de Gráficos — Actualizado (Pie colores fijos)</title>
+
+  <!-- Tipografía -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Chart.js + DataLabels plugin + PapaParse (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #f5f7fb;
+      --card: #fff;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --accent: #06b6d4;
+      --radius: 12px;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);padding:28px;-webkit-font-smoothing:antialiased}
+    .wrap{max-width:1200px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    .brand{display:flex;gap:12px;align-items:center}
+    .logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--primary),var(--accent));display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:20px}
+    h1{margin:0;font-size:20px}
+    .subtitle{color:var(--muted);font-size:13px;margin-top:6px}
+
+    .grid{display:grid;grid-template-columns:420px 1fr;gap:18px}
+    @media (max-width:980px){ .grid{grid-template-columns:1fr} }
+
+    .panel{background:var(--card);border-radius:var(--radius);padding:18px;box-shadow:0 8px 30px rgba(12,20,40,0.06)}
+    label.small{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
+    select,input[type="text"],textarea,input[type="file"],input[type="color"]{width:100%;padding:10px;border-radius:10px;border:1px solid #e6eef7;background:#fcfeff}
+    textarea{min-height:90px;resize:vertical}
+
+    .btn{padding:10px 14px;border-radius:10px;border:none;font-weight:700;cursor:pointer}
+    .btn-primary{background:linear-gradient(180deg,var(--primary),#1e4fdc);color:white;box-shadow:0 8px 24px rgba(37,99,235,0.18)}
+    .btn-ghost{background:transparent;border:1px solid #e6eef7;color:var(--muted)}
+    .hint{font-size:13px;color:var(--muted);margin-top:8px}
+    #datasets{display:flex;flex-direction:column;gap:12px;max-height:420px;overflow:auto;padding-right:6px}
+
+    .dataset-card{padding:12px;border-radius:10px;background:linear-gradient(180deg,#fff,#fbfdff);border:1px solid #eef4ff}
+    .dataset-top{display:flex;justify-content:space-between;align-items:center}
+    .ds-name{font-weight:700}
+    .ds-controls{display:flex;gap:8px;align-items:center}
+    .ds-color{width:44px;height:36px;border-radius:8px;padding:4px;border:1px solid #eef4ff}
+
+    .ds-text{min-height:80px;padding:10px;border-radius:8px;border:1px dashed #e6eef7;background:transparent;font-size:13px}
+    .ds-errors{color:#b91c1c;font-size:12px;margin-top:6px}
+
+    .panel-chart{display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:var(--radius);box-shadow:0 8px 30px rgba(12,20,40,0.06);background:linear-gradient(180deg,#fff,#fbfdff);min-height:480px}
+    .chart-area{flex:1;border-radius:10px;padding:12px;border:1px solid #eef4ff;background:linear-gradient(180deg,#f9fbff,#fff);display:flex;align-items:center;justify-content:center}
+    canvas{max-width:100%;height:100% !important}
+
+    .controls-row{display:flex;gap:8px;flex-wrap:wrap}
+    .tiny{font-size:12px;color:var(--muted)}
+
+    .dropzone{
+      border:2px dashed rgba(37,99,235,0.12);border-radius:8px;padding:10px;text-align:center;color:var(--muted);
+      background:linear-gradient(180deg, rgba(37,99,235,0.02), transparent);
+    }
+
+    .footer-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  </style>
+</head>
+<body>
+  <div class="wrap" role="main">
+    <header>
+      <div class="brand">
+        <div class="logo">G</div>
+        <div>
+          <h1>Generador de Gráficos — Actualizado</h1>
+          <div class="subtitle">Formularios + Chart.js · Datos desde la app (manual / CSV) · Gráfico incrustado</div>
+        </div>
+      </div>
+
+      <div class="tiny">Entrega: archivo HTML (usa CDN para librerías)</div>
+    </header>
+
+    <div class="grid">
+      <!-- LEFT: CONTROLES / DATASETS -->
+      <section class="panel" aria-labelledby="controls-title">
+        <div>
+          <label class="small">Tipo de gráfico</label>
+          <select id="chartType" aria-label="Tipo de gráfico">
+            <option value="bar">Barras</option>
+            <option value="line">Línea</option>
+            <option value="pie">Pastel</option>
+            <option value="doughnut">Doughnut</option>
+          </select>
+        </div>
+
+        <div style="margin-top:12px;">
+          <label class="small">Modo para Pastel/Doughnut</label>
+          <select id="pieMode" title="Cómo tratar múltiples datasets para pie/doughnut">
+            <option value="first">Usar primer dataset (comportamiento clásico)</option>
+            <option value="merge">Fusionar datasets por etiqueta (sumar valores)</option>
+            <option value="prohibit">Prohibir si hay >1 dataset</option>
+          </select>
+          <div class="hint">Si eliges "fusionar", las etiquetas iguales entre datasets se suman y se muestran como una única porción.</div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <label class="small">Datasets</label>
+          <div id="datasets" aria-live="polite"></div>
+
+          <div style="margin-top:10px;display:flex;gap:8px">
+            <button id="addDataset" class="btn btn-ghost" type="button">+ Agregar dataset</button>
+            <button id="clearDatasets" class="btn btn-ghost" type="button">Limpiar</button>
+            <button id="preset" class="btn btn-ghost" type="button">Cargar demo</button>
+          </div>
+          <div class="hint">Formato manual: <code>Etiqueta,Valor</code> por línea. O sube CSV (2 columnas: etiqueta,valor). </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <label class="small">Acciones</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <button id="render" class="btn btn-primary" type="button">Generar / Actualizar</button>
+            <button id="downloadPng" class="btn btn-ghost" type="button">Descargar PNG</button>
+            <button id="downloadCsv" class="btn btn-ghost" type="button">Exportar CSV</button>
+            <button id="copyCsv" class="btn btn-ghost" type="button">Copiar CSV</button>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <button id="saveConfig" class="btn btn-ghost" type="button">Guardar configuración</button>
+            <button id="loadConfig" class="btn btn-ghost" type="button">Cargar configuración</button>
+            <button id="clearConfig" class="btn btn-ghost" type="button">Borrar configuración</button>
+          </div>
+
+          <div id="msg" class="tiny" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: PREVIEW -->
+      <section class="panel-chart">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <strong>Vista previa del gráfico</strong>
+            <div class="tiny" style="margin-top:6px">El gráfico aparece incrustado aquí mismo y se actualiza al generar.</div>
+          </div>
+
+          <div class="tiny">Tip: prueba la opción "Fusionar" para pie con múltiples datasets.</div>
+        </div>
+
+        <div class="chart-area">
+          <canvas id="chartCanvas" aria-label="Gráfico generado" width="800" height="450"></canvas>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="tiny">Exporta PNG o CSV para evidencias en la entrega.</div>
+          <div class="footer-actions"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+<script>
+/* ------------------------------------------------------------
+   Implementación actualizada:
+   - Colores distintos por slice para pie/doughnut (HSL)
+   - Borde fino blanco y DataLabels con porcentajes
+   - Asegura conversión numérica y validación
+   - Mantiene todas las funcionalidades previas
+   -------------------------------------------------------------*/
+
+const $ = id => document.getElementById(id);
+const msgEl = $('msg');
+function notify(t, ttl=3500){ if(msgEl) { msgEl.textContent = t; if(ttl>0) setTimeout(()=>{ if(msgEl && msgEl.textContent===t) msgEl.textContent=''; }, ttl); } }
+
+let datasetCount = 0;
+const datasetsState = {};
+let chart = null;
+
+/* ---------------- UI: crear dataset card -------------------- */
+function createDatasetCard(initial){
+  datasetCount++;
+  const id = 'ds'+datasetCount;
+  datasetsState[id] = { name: initial?.name || `Dataset ${datasetCount}`, color: initial?.color || randomColor(), rows: initial?.rows ? initial.rows.map(r=>({ label:String(r.label), value: Number(r.value) })) : [], csvFile: null };
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'dataset-card';
+  wrapper.id = id;
+
+  wrapper.innerHTML = `
+    <div class="dataset-top">
+      <div>
+        <div class="ds-name">${escapeHtml(datasetsState[id].name)}</div>
+        <div class="tiny">Color · fuente de datos</div>
+      </div>
+      <div class="ds-controls">
+        <input class="ds-color" type="color" value="${datasetsState[id].color}">
+        <button class="btn btn-ghost btn-remove" type="button">Eliminar</button>
+      </div>
+    </div>
+
+    <div style="margin-top:10px">
+      <label class="small">Nombre dataset</label>
+      <input class="ds-name-input" type="text" value="${escapeHtml(datasetsState[id].name)}">
+    </div>
+
+    <div style="margin-top:10px">
+      <label class="small">Entrada manual (Etiqueta,Valor por línea)</label>
+      <textarea class="ds-text ds-textarea" placeholder="Ej: Enero,120\nFebrero,150">${rowsToText(datasetsState[id].rows)}</textarea>
+      <div class="ds-errors" aria-live="polite"></div>
+    </div>
+
+    <div style="margin-top:8px">
+      <label class="small">O subir CSV (2 columnas: etiqueta,valor) — Arrastra el archivo aquí</label>
+      <div class="dropzone ds-dropzone">Arrastra / suelta CSV o haz click para seleccionar</div>
+      <input class="ds-file" type="file" accept=".csv,text/csv" style="display:none">
+    </div>
+
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+      <button class="btn btn-ghost btn-parse" type="button">Parsear texto</button>
+      <button class="btn btn-ghost btn-fill" type="button">Cargar ejemplo</button>
+      <div style="flex:1"></div>
+      <div class="tiny">Filas: <span class="count">0</span></div>
+    </div>
+  `;
+
+  $('datasets').appendChild(wrapper);
+
+  // Elements
+  const nameInput = wrapper.querySelector('.ds-name-input');
+  const colorInput = wrapper.querySelector('.ds-color');
+  const textArea = wrapper.querySelector('.ds-text');
+  const parseBtn = wrapper.querySelector('.btn-parse');
+  const fillBtn = wrapper.querySelector('.btn-fill');
+  const removeBtn = wrapper.querySelector('.btn-remove');
+  const dropzone = wrapper.querySelector('.ds-dropzone');
+  const fileInput = wrapper.querySelector('.ds-file');
+  const errorsEl = wrapper.querySelector('.ds-errors');
+  const countEl = wrapper.querySelector('.count');
+
+  if(datasetsState[id].rows.length) countEl.textContent = datasetsState[id].rows.length;
+
+  nameInput.oninput = (e) => { datasetsState[id].name = e.target.value || datasetsState[id].name; wrapper.querySelector('.ds-name').textContent = datasetsState[id].name; }
+  colorInput.oninput = (e) => { datasetsState[id].color = e.target.value; }
+
+  parseBtn.onclick = () => {
+    const parsed = parseTextRows(textArea.value);
+    const errs = validateRowsDetailed(textArea.value);
+    if(errs.length) {
+      errorsEl.textContent = 'Errores: ' + errs.join('; ');
+    } else {
+      errorsEl.textContent = '';
+      datasetsState[id].rows = parsed.map(r => ({ label: r.label, value: Number(r.value) }));
+      datasetsState[id].csvFile = null;
+      countEl.textContent = parsed.length;
+      notify('Entrada parseada en ' + datasetsState[id].name);
+    }
+  };
+
+  fillBtn.onclick = () => {
+    textArea.value = 'Enero,120\nFebrero,180\nMarzo,90';
+    const parsed = parseTextRows(textArea.value);
+    datasetsState[id].rows = parsed.map(r => ({ label: r.label, value: Number(r.value) }));
+    countEl.textContent = parsed.length;
+    errorsEl.textContent = '';
+    notify('Ejemplo cargado en ' + datasetsState[id].name);
+  };
+
+  removeBtn.onclick = () => {
+    delete datasetsState[id];
+    wrapper.remove();
+    notify('Dataset eliminado');
+  };
+
+  // File / drag & drop
+  dropzone.addEventListener('click', ()=> fileInput.click());
+  dropzone.addEventListener('dragover', (ev)=>{ ev.preventDefault(); dropzone.style.opacity=0.9; });
+  dropzone.addEventListener('dragleave', ()=>{ dropzone.style.opacity=1; });
+  dropzone.addEventListener('drop', (ev)=>{ ev.preventDefault(); dropzone.style.opacity=1; const f = ev.dataTransfer.files && ev.dataTransfer.files[0]; if(f) handleFile(f); });
+  fileInput.onchange = (e) => { const f = e.target.files[0]; if(f) handleFile(f); };
+
+  function handleFile(file){
+    if(!file) return;
+    if(!file.name.match(/\.csv$/i)) { errorsEl.textContent = 'Formato no soportado. Subir .csv'; return; }
+    datasetsState[id].csvFile = file;
+    Papa.parse(file, {
+      header:false, skipEmptyLines:true,
+      complete: function(results){
+        const rows = results.data.map(r => ({ label:String(r[0]).trim(), value: Number(r[1]) })).filter(r => r.label && !isNaN(r.value));
+        datasetsState[id].rows = rows;
+        textArea.value = rowsToText(rows);
+        countEl.textContent = rows.length;
+        errorsEl.textContent = '';
+        notify('CSV parseado en ' + datasetsState[id].name);
+      },
+      error: function(err){ errorsEl.textContent = 'Error parseando CSV: ' + err.message; }
+    });
+  }
+}
+
+/* ---------------- parsing, validation and helpers -------------- */
+function parseTextRows(txt){
+  return txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map(line=>{
+    const parts = line.split(',');
+    if(parts.length<2) return null;
+    const label = parts[0].trim();
+    const value = Number(parts.slice(1).join(',').trim());
+    if(label==='' || isNaN(value)) return null;
+    return { label, value };
+  }).filter(Boolean);
+}
+
+function validateRowsDetailed(txt){
+  const lines = txt.split(/\r?\n/);
+  const errs = [];
+  lines.forEach((ln, i) => {
+    if(!ln.trim()) return;
+    const parts = ln.split(',');
+    if(parts.length < 2) errs.push(`Linea ${i+1}: formato 'Etiqueta,Valor'`);
+    else {
+      const label = parts[0].trim();
+      const value = Number(parts.slice(1).join(',').trim());
+      if(label==='') errs.push(`Linea ${i+1}: etiqueta vacía`);
+      if(isNaN(value)) errs.push(`Linea ${i+1}: valor inválido`);
+    }
+  });
+  return errs;
+}
+
+function rowsToText(rows){ if(!rows || !rows.length) return ''; return rows.map(r=>`${r.label},${r.value}`).join('\n'); }
+function randomColor(){ const palette = ['#2563eb','#ef4444','#f59e0b','#10b981','#7c3aed','#06b6d4','#e11d48','#0ea5e9']; return palette[Math.floor(Math.random()*palette.length)]; }
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+/* ---------------- build chart data (con colores HSL para pie) ----------------------- */
+function buildChartData(type, pieMode){
+  const dsList = Object.keys(datasetsState).map(k=>({id:k,...datasetsState[k]})).filter(d=>d.rows && d.rows.length);
+  if(dsList.length === 0) return null;
+
+  if(type === 'pie' || type === 'doughnut'){
+    if(pieMode === 'prohibit' && dsList.length > 1){ notify('Prohibido usar pie/doughnut con >1 dataset'); return null; }
+    if(pieMode === 'first' || dsList.length === 1){
+      return pieFromDataset(dsList[0]);
+    }
+    if(pieMode === 'merge'){
+      // merge by label: sum numeric values per label across all datasets
+      const map = new Map();
+      dsList.forEach(ds => ds.rows.forEach(r => {
+        const v = Number(r.value) || 0;
+        map.set(r.label, (map.get(r.label) || 0) + v);
+      }));
+      const labels = Array.from(map.keys());
+      const data = labels.map(l => Number(map.get(l) || 0));
+      const colors = labels.map((_,i) => hslForIndex(i, labels.length));
+      return { labels, datasets: [{ label: 'Fusionado', data, backgroundColor: colors, borderColor: '#ffffff', borderWidth: 1.2 }] };
+    }
+  }
+
+  // bar/line: unify labels in order of appearance
+  const labelSet = new Set();
+  dsList.forEach(ds => ds.rows.forEach(r => labelSet.add(r.label)));
+  const labels = Array.from(labelSet);
+
+  const datasets = dsList.map(ds => {
+    const map = new Map(ds.rows.map(r => [r.label, Number(r.value)]));
+    const data = labels.map(l => map.has(l) ? Number(map.get(l)) : 0);
+    const bg = ds.color.startsWith('#') ? hexToRgba(ds.color, 0.7) : ds.color;
+    return { label: ds.name, data, borderColor: ds.color, backgroundColor: bg, tension: 0.25, fill: false };
+  });
+
+  return { labels, datasets };
+}
+
+function pieFromDataset(ds){
+  const labels = ds.rows.map(r => r.label);
+  const data = ds.rows.map(r => Number(r.value));
+  const colors = labels.map((_,i) => hslForIndex(i, labels.length));
+  return { labels, datasets: [{ label: ds.name, data, backgroundColor: colors, borderColor: '#ffffff', borderWidth: 1.2 }] };
+}
+
+function hslForIndex(i, total){
+  const hue = Math.round((i * 360) / Math.max(1, total));
+  return `hsl(${hue}, 68%, 52%)`;
+}
+
+function shadeColor(hex, percent){
+  if(hex.startsWith('rgb')) return hex;
+  if(!hex || hex[0] !== '#') return hex;
+  const num = parseInt(hex.slice(1),16);
+  const r = (num >> 16) + percent; const g = ((num >> 8) & 0x00FF) + percent; const b = (num & 0x0000FF) + percent;
+  const nr = Math.max(0, Math.min(255, r)), ng = Math.max(0, Math.min(255, g)), nb = Math.max(0, Math.min(255, b));
+  return `rgb(${nr}, ${ng}, ${nb})`;
+}
+function hexToRgba(hex, alpha=0.6){
+  const num = parseInt(hex.slice(1),16);
+  const r = num >> 16; const g = (num>>8) & 0xFF; const b = num & 0xFF;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/* ---------------- render chart (in place) ------------------ */
+function renderChart(){
+  const type = $('chartType').value;
+  const pieMode = $('pieMode').value;
+  const payload = buildChartData(type, pieMode);
+  if(!payload){ notify('No hay datos válidos o restricción para pie/doughnut'); return; }
+
+  console.log('payload', payload); // debug útil para la demo
+
+  const ctx = $('chartCanvas').getContext('2d');
+  if(chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type,
+    data: payload,
+    plugins: [ChartDataLabels],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top' },
+        datalabels: {
+          display: true,
+          color: '#ffffff',
+          formatter: (value, ctx) => {
+            // Si es pie/doughnut mostramos porcentaje
+            if(ctx.chart && ctx.chart.config.type === 'pie' || (ctx.chart && ctx.chart.config.type === 'doughnut')){
+              const dataArr = ctx.chart.data.datasets[0].data;
+              const sum = dataArr.reduce((a,b)=>Number(a)+Number(b),0);
+              const pct = sum === 0 ? 0 : (Number(value) / sum * 100);
+              return pct >= 1 ? pct.toFixed(0) + '%' : ''; // suprimir valores muy pequeños
+            }
+            // En barras/line mostramos el valor
+            return Number(value);
+          },
+          font: { weight: '600', size: 12 }
+        }
+      },
+      elements: {
+        arc: {
+          borderColor: '#ffffff',
+          borderWidth: 1.2
+        }
+      },
+      scales: (type === 'bar' || type === 'line') ? { y: { beginAtZero: true } } : {}
+    }
+  });
+  notify('Gráfico generado correctamente.');
+}
+
+/* ---------------- export / copy --------------------------- */
+function downloadPNG(){
+  if(!chart){ notify('Genera el gráfico primero.'); return; }
+  const a = document.createElement('a');
+  a.href = $('chartCanvas').toDataURL('image/png', 1);
+  a.download = 'grafico.png';
+  a.click();
+}
+
+function exportCSV(){
+  const type = $('chartType').value;
+  const payload = buildChartData(type, $('pieMode').value);
+  if(!payload){ notify('Genera el gráfico primero'); return; }
+  const header = ['Etiqueta', ...payload.datasets.map(d => escapeCsv(d.label))];
+  const rows = payload.labels.map((label, idx) => [escapeCsv(label), ...payload.datasets.map(d => String(d.data[idx] ?? ''))]);
+  const csv = [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'datos_grafico.csv'; a.click();
+  setTimeout(()=> URL.revokeObjectURL(url), 2000);
+}
+
+async function copyCSVToClipboard(){
+  const type = $('chartType').value;
+  const payload = buildChartData(type, $('pieMode').value);
+  if(!payload){ notify('Genera el gráfico primero'); return; }
+  const header = ['Etiqueta', ...payload.datasets.map(d => d.label)];
+  const rows = payload.labels.map((label, idx) => [label, ...payload.datasets.map(d => String(d.data[idx] ?? ''))]);
+  const csv = [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+  try {
+    await navigator.clipboard.writeText(csv);
+    notify('CSV copiado al portapapeles');
+  } catch(e) {
+    notify('No fue posible copiar automáticamente. Descarga el CSV.');
+  }
+}
+
+/* ----------------- save/load config ----------------------- */
+function saveConfig(){
+  const cfg = {
+    chartType: $('chartType').value,
+    pieMode: $('pieMode').value,
+    datasets: Object.keys(datasetsState).map(k => {
+      const d = datasetsState[k];
+      return { name: d.name, color: d.color, rows: d.rows.map(rr => ({ label: rr.label, value: Number(rr.value) })) };
+    })
+  };
+  localStorage.setItem('grafico_config', JSON.stringify(cfg));
+  notify('Configuración guardada en localStorage');
+}
+function loadConfig(){
+  const raw = localStorage.getItem('grafico_config');
+  if(!raw){ notify('No hay configuración guardada'); return; }
+  try {
+    const cfg = JSON.parse(raw);
+    // clear existing
+    $('datasets').innerHTML = ''; Object.keys(datasetsState).forEach(k=>delete datasetsState[k]); datasetCount=0;
+    if(cfg.datasets && cfg.datasets.length){
+      cfg.datasets.forEach(d => createDatasetCard({ name: d.name, color: d.color, rows: d.rows }));
+    }
+    if(cfg.chartType) $('chartType').value = cfg.chartType;
+    if(cfg.pieMode) $('pieMode').value = cfg.pieMode;
+    notify('Configuración cargada');
+  } catch(e){ notify('Error cargando configuración'); }
+}
+function clearConfig(){
+  localStorage.removeItem('grafico_config');
+  notify('Configuración borrada');
+}
+
+/* ----------------- util --------------------------- */
+function escapeCsv(s){ if(typeof s !== 'string') s = String(s); if(s.includes(',')||s.includes('"')||s.includes('\n')) return `"${s.replace(/"/g,'""')}"`; return s; }
+
+/* ----------------- UI events ---------------------- */
+$('addDataset').onclick = ()=> createDatasetCard();
+$('clearDatasets').onclick = ()=> { $('datasets').innerHTML=''; Object.keys(datasetsState).forEach(k=>delete datasetsState[k]); datasetCount=0; notify('Datasets limpiados'); }
+$('preset').onclick = ()=> {
+  $('datasets').innerHTML=''; Object.keys(datasetsState).forEach(k=>delete datasetsState[k]); datasetCount=0;
+  createDatasetCard({ name:'Ventas 2024', color:'#2563eb', rows:[{label:'Enero',value:520},{label:'Febrero',value:610},{label:'Marzo',value:480}] });
+  createDatasetCard({ name:'Ventas 2025', color:'#ef4444', rows:[{label:'Enero',value:420},{label:'Febrero',value:700},{label:'Marzo',value:540}] });
+  notify('Datos demo cargados');
+}
+$('render').onclick = renderChart;
+$('downloadPng').onclick = downloadPNG;
+$('downloadCsv').onclick = exportCSV;
+$('copyCsv').onclick = copyCSVToClipboard;
+$('saveConfig').onclick = saveConfig;
+$('loadConfig').onclick = loadConfig;
+$('clearConfig').onclick = clearConfig;
+
+/* init: add two default datasets for demo */
+createDatasetCard({ name:'Ejemplo A', color:'#2563eb', rows:[{label:'Enero',value:120},{label:'Febrero',value:180},{label:'Marzo',value:90}] });
+createDatasetCard({ name:'Ejemplo B', color:'#ef4444', rows:[{label:'Enero',value:80},{label:'Febrero',value:110},{label:'Marzo',value:150}] });
+
+</script>
+</body>
+</html>
